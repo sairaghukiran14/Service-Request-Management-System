@@ -1,3 +1,7 @@
+/**
+ * ESLint configuration: Next.js's recommended rules plus Core Web Vitals checks.
+ * Run with `npm run lint`.
+ */
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 

@@ -1,5 +1,16 @@
+/**
+ * CSV export of service requests: builds a spreadsheet-safe CSV string and
+ * triggers a browser download. Pure functions (no React), so they are unit-tested
+ * directly in tests/csv.test.js.
+ */
+
+/**
+ * Cells starting with these characters could be run as formulas by Excel or
+ * Google Sheets (CSV injection), so they are prefixed with an apostrophe.
+ */
 const FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
 
+/** Column headers, in the same order as the values in buildRequestsCsv. */
 export const CSV_HEADERS = [
   "Request ID",
   "Client Name",
@@ -61,11 +72,14 @@ export function buildRequestsCsv(requests) {
     rows.push(row.map(escapeCsvCell).join(","));
   }
 
+  // The byte-order mark (BOM) makes Excel read the file as UTF-8, so accented
+  // names display correctly. Rows end with CRLF as RFC 4180 specifies.
   return `\uFEFF${rows.join("\r\n")}`;
 }
 
 /**
- * Fetches all pages of requests matching the active filters (up to max batch size 100 per call).
+ * Fetches all pages of requests matching the active filters and sort order
+ * (100 per call, the API's maximum page size).
  * @param {(filters: Record<string, unknown>) => Promise<{ data: any[], meta: { total: number } }>} fetchPage
  * @param {Record<string, unknown>} filters
  * @returns {Promise<any[]>}
@@ -81,6 +95,8 @@ export async function fetchAllMatchingRequests(fetchPage, filters = {}) {
       status: filters.status || undefined,
       priority: filters.priority || undefined,
       service_type: filters.service_type || undefined,
+      sort_by: filters.sort_by || undefined,
+      order: filters.order || undefined,
       limit: pageSize,
       offset,
     });
@@ -88,6 +104,7 @@ export async function fetchAllMatchingRequests(fetchPage, filters = {}) {
     const items = Array.isArray(result?.data) ? result.data : [];
     collected.push(...items);
 
+    // Stop on an empty or short page, or once everything has been collected.
     const total = Number(result?.meta?.total ?? collected.length);
     if (items.length === 0 || collected.length >= total || items.length < pageSize) {
       break;
@@ -115,6 +132,7 @@ export function downloadRequestsCsv(
   link.href = url;
   link.download = filename;
   link.style.display = "none";
+  // The link must be in the document for click() to start a download in Firefox.
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

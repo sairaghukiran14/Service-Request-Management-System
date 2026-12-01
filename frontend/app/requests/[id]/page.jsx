@@ -1,19 +1,31 @@
 "use client";
 
+/**
+ * /requests/[id]: details of one service request (dynamic route; `id` is the
+ * SERVICE-XXXXXXXX request ID from the URL).
+ *
+ * Edit and Delete buttons appear only for roles allowed to use them. After a
+ * delete, the user is sent back to the list.
+ */
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { DeleteConfirmModal } from "@/components/DeleteConfirmModal";
 import { RequestFormModal } from "@/components/RequestFormModal";
+import { RequireAuth } from "@/components/RequireAuth";
 import { RequestDetailSkeleton } from "@/components/Skeletons";
 import { useToast } from "@/components/ToastProvider";
-import { deleteRequest, getRequestById } from "@/lib/api";
+import { PERMISSIONS, deleteRequest, getRequestById } from "@/lib/api";
 
 function RequestDetailContent() {
   const params = useParams();
   const router = useRouter();
   const toast = useToast();
+  const { can } = useAuth();
+  const canUpdate = can(PERMISSIONS.UPDATE_REQUESTS);
+  const canDelete = can(PERMISSIONS.DELETE_REQUESTS);
   const requestId = params?.id;
 
   const [item, setItem] = useState(null);
@@ -25,6 +37,7 @@ function RequestDetailContent() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
+  // Load the request whenever the id in the URL changes.
   useEffect(() => {
     if (!requestId) return;
     const controller = new AbortController();
@@ -96,23 +109,27 @@ function RequestDetailContent() {
         </div>
 
         <div className="page-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setFormOpen(true)}
-          >
-            Edit Request
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => {
-              setDeleteError("");
-              setConfirmOpen(true);
-            }}
-          >
-            Delete
-          </button>
+          {canUpdate ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setFormOpen(true)}
+            >
+              Edit Request
+            </button>
+          ) : null}
+          {canDelete ? (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                setDeleteError("");
+                setConfirmOpen(true);
+              }}
+            >
+              Delete
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -206,10 +223,16 @@ function RequestDetailContent() {
   );
 }
 
+/**
+ * useParams() needs a Suspense boundary for dynamic routes when cacheComponents is
+ * enabled (see next.config.mjs).
+ */
 export default function RequestDetailPage() {
   return (
     <Suspense fallback={<RequestDetailSkeleton />}>
-      <RequestDetailContent />
+      <RequireAuth permission={PERMISSIONS.READ_REQUESTS} fallback={<RequestDetailSkeleton />}>
+        <RequestDetailContent />
+      </RequireAuth>
     </Suspense>
   );
 }

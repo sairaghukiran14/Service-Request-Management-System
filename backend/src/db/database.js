@@ -1,9 +1,25 @@
+/**
+ * PostgreSQL (Neon) connection pool and schema setup.
+ *
+ * - createDatabase: builds a `pg` Pool from the NEON_POSTGRESS connection string.
+ * - initDatabase: creates the tables and indexes if they do not exist yet. It is
+ *   safe to run on every startup.
+ */
 import dns from 'node:dns';
 import net from 'node:net';
 import pg from 'pg';
 
 const { Pool } = pg;
 
+/**
+ * Database schema. The allowed values in the CHECK constraints must match
+ * validators/requestValidator.js and auth/permissions.js.
+ *
+ * - requests: one row per client service request. `id` is a SERVICE-XXXXXXXX string
+ *   generated in utils/requestNumber.js. `due_date` is stored as YYYY-MM-DD text.
+ * - users: login accounts. `password_hash` is an scrypt hash (auth/password.js),
+ *   never the password itself. `role` controls permissions.
+ */
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS requests (
     id TEXT PRIMARY KEY,
@@ -32,7 +48,28 @@ const SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_requests_service_type ON requests (service_type);
   CREATE INDEX IF NOT EXISTS idx_requests_due_date ON requests (due_date);
   CREATE INDEX IF NOT EXISTS idx_requests_created_at ON requests (created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('admin', 'staff', 'viewer')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
 `;
+
+// ---------------------------------------------------------------------------
+// DNS fallback
+//
+// Some local networks fail to resolve Neon's hostnames. The lookup below tries the
+// operating system's resolver first and, if it errors or takes longer than 500 ms,
+// asks public DNS servers (Google 8.8.8.8, Cloudflare 1.1.1.1) instead. Results
+// from public DNS are cached for 60 seconds. Only IPv4 addresses are returned.
+//
+// If you see connection problems, this is a good place to start: log inside
+// resilientLookup to see which resolver answered and with what address.
+// ---------------------------------------------------------------------------
 
 const publicDns = new dns.Resolver({ timeout: 2000, tries: 1 });
 publicDns.setServers(['8.8.8.8', '1.1.1.1']);
@@ -40,6 +77,10 @@ publicDns.setServers(['8.8.8.8', '1.1.1.1']);
 const dnsCache = new Map();
 const DNS_CACHE_TTL_MS = 60_000;
 
+/**
+ * Drop-in replacement for `dns.lookup` with the public-DNS fallback described above.
+ * Has the same callback signature, including the `{ all: true }` option.
+ */
 function resilientLookup(hostname, options, callback) {
   if (typeof options === 'function') {
     callback = options;
@@ -54,6 +95,7 @@ function resilientLookup(hostname, options, callback) {
     return callback(null, cached.addresses[0], 4);
   }
 
+  // The OS lookup and the fallback can both answer; only the first answer is used.
   let settled = false;
   const finish = (err, address, family) => {
     if (settled) return;
@@ -88,6 +130,10 @@ function resilientLookup(hostname, options, callback) {
   });
 }
 
+/**
+ * Socket factory for `pg`: a normal TCP socket whose connect() uses resilientLookup
+ * for DNS resolution.
+ */
 function createResilientSocket() {
   const socket = new net.Socket();
   const originalConnect = socket.connect.bind(socket);
@@ -103,8 +149,9 @@ function createResilientSocket() {
 }
 
 /**
- * Creates a PostgreSQL connection pool for Neon Postgres.
- * @param {string} connectionString
+ * Creates a PostgreSQL connection pool for Neon Postgres. TLS is on (with
+ * certificate checks) unless the URL has `sslmode=disable`, e.g. for a local database.
+ * @param {string} connectionString e.g. postgresql://user:pass@host/db?sslmode=require
  * @returns {pg.Pool}
  */
 export function createDatabase(connectionString) {
@@ -128,7 +175,7 @@ export function createDatabase(connectionString) {
 }
 
 /**
- * Ensures the requests table uses SERVICE-XXXXXXXX text IDs and indexes exist.
+ * Creates the `requests` and `users` tables and indexes if they are missing.
  * @param {{ query: (sql: string, params?: unknown[]) => Promise<unknown> }} db
  */
 export async function initDatabase(db) {

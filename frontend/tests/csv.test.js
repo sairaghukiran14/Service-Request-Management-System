@@ -1,3 +1,7 @@
+/**
+ * Unit tests for lib/csv.js (CSV escaping, building, paging through results, and
+ * the browser download). Run with: npm test
+ */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -66,7 +70,7 @@ describe("CSV export utilities", () => {
   });
 
   describe("fetchAllMatchingRequests", () => {
-    it("collects multiple pages while forwarding active filters", async () => {
+    it("collects multiple pages while forwarding active filters and sort order", async () => {
       const calls = [];
       const fakePage1 = Array.from({ length: 100 }, (_, i) => ({
         id: `SERVICE-${String(i + 1).padStart(8, "0")}`,
@@ -88,6 +92,8 @@ describe("CSV export utilities", () => {
         status: "Pending",
         priority: "",
         service_type: "Tax Filing",
+        sort_by: "due_date",
+        order: "asc",
       });
 
       assert.equal(result.length, 125);
@@ -97,6 +103,8 @@ describe("CSV export utilities", () => {
         status: "Pending",
         priority: undefined,
         service_type: "Tax Filing",
+        sort_by: "due_date",
+        order: "asc",
         limit: 100,
         offset: 0,
       });

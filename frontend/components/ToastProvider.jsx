@@ -1,5 +1,21 @@
 "use client";
 
+/**
+ * Toast notifications ("Request saved", "Failed to load", ...) for the whole app.
+ *
+ * Usage: `const toast = useToast(); toast.success("Saved"); toast.error("Oops");
+ *         toast.info("Cancelled");` (info is for neutral events like a cancel or logout).
+ *
+ * Behaviour worth knowing when debugging:
+ * - Toasts disappear after 5 seconds; hovering or focusing one pauses its timer.
+ * - At most 5 are shown; older ones are dropped.
+ * - While a modal <dialog> is open, new toasts are queued and only appear once the
+ *   dialog closes, so they are not hidden behind the dialog. A toast "missing"
+ *   while a dialog is open is therefore expected.
+ * - Messages are also announced to screen readers.
+ * - The toast container is a popover="manual" element, so it is drawn above
+ *   everything else on the page.
+ */
 import {
   createContext,
   useCallback,
@@ -14,12 +30,18 @@ import {
 const ToastContext = createContext(null);
 const DEFAULT_DURATION_MS = 5000;
 
+/**
+ * Reads a message aloud to screen-reader users, using document.ariaNotify where
+ * supported and an aria-live region otherwise.
+ */
 function announceToScreenReader(message, liveNode) {
   if (typeof document !== "undefined" && typeof document.ariaNotify === "function") {
     document.ariaNotify(message);
     return;
   }
   if (liveNode) {
+    // Clear first, then set on the next frame, so repeating the same message is
+    // still announced.
     liveNode.textContent = "";
     requestAnimationFrame(() => {
       liveNode.textContent = message;
@@ -27,6 +49,14 @@ function announceToScreenReader(message, liveNode) {
   }
 }
 
+/** Icon and screen-reader label for each toast type. */
+const TOAST_ICONS = {
+  success: { label: "Success", symbol: "✓" },
+  error: { label: "Error", symbol: "!" },
+  info: { label: "Notice", symbol: "i" },
+};
+
+/** One toast with its own auto-dismiss timer. */
 function ToastItem({ toast, onDismiss, onRegisterButton }) {
   const pausedRef = useRef(false);
   const timerRef = useRef(null);
@@ -51,8 +81,7 @@ function ToastItem({ toast, onDismiss, onRegisterButton }) {
     return clearTimer;
   }, [startTimer, clearTimer]);
 
-  const iconLabel = toast.type === "error" ? "Error" : "Success";
-  const iconSymbol = toast.type === "error" ? "!" : "✓";
+  const { label: iconLabel, symbol: iconSymbol } = TOAST_ICONS[toast.type] ?? TOAST_ICONS.success;
 
   return (
     <div
@@ -94,6 +123,7 @@ function ToastItem({ toast, onDismiss, onRegisterButton }) {
 }
 
 export function ToastProvider({ children }) {
+  // `toasts` are visible; `pendingQueueRef` holds toasts waiting for a dialog to close.
   const [toasts, setToasts] = useState([]);
   const regionRef = useRef(null);
   const liveRef = useRef(null);
@@ -103,6 +133,7 @@ export function ToastProvider({ children }) {
   const nextIdRef = useRef(1);
   const liveLabelId = useId();
 
+  // Close buttons by toast id, so focus can move to a neighbouring toast after one is dismissed.
   const registerButton = useCallback((id, el) => {
     if (el) {
       buttonRefs.current.set(id, el);
@@ -111,6 +142,7 @@ export function ToastProvider({ children }) {
     }
   }, []);
 
+  /** Shows (or queues) a toast. Returns its id. */
   const showToast = useCallback((message, options = {}) => {
     const entry = {
       id: nextIdRef.current++,
@@ -176,6 +208,10 @@ export function ToastProvider({ children }) {
     }
   }, [toasts.length]);
 
+  /**
+   * Removes a toast. If the user closed it, move keyboard focus to a neighbouring
+   * toast, or back to where focus was before, so it is not lost.
+   */
   const dismissToast = useCallback((id, userTriggered = false) => {
     setToasts((prev) => {
       const idx = prev.findIndex((t) => t.id === id);
@@ -203,6 +239,8 @@ export function ToastProvider({ children }) {
         showToast(message, { ...options, type: "success" }),
       error: (message, options) =>
         showToast(message, { ...options, type: "error" }),
+      info: (message, options) =>
+        showToast(message, { ...options, type: "info" }),
     }),
     [showToast]
   );
@@ -241,6 +279,7 @@ export function ToastProvider({ children }) {
   );
 }
 
+/** Returns `{ success(message), error(message), info(message) }`. Must be used inside ToastProvider. */
 export function useToast() {
   const ctx = useContext(ToastContext);
   if (!ctx) {

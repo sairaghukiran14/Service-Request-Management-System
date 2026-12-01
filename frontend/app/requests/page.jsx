@@ -1,14 +1,31 @@
 "use client";
 
+/**
+ * /requests: the full list of service requests.
+ *
+ * Features: search, filters (service type, priority, status), sorting by due date,
+ * server-side pagination (20 per page), CSV export of everything matching the
+ * current filters, and create / edit / delete / quick status change.
+ *
+ * Which actions appear depends on the user's role (see RequireAuth and useAuth().can).
+ *
+ * Data flow: `filters` holds everything sent to GET /api/requests. Changing it
+ * re-runs the loading effect, which cancels the previous request so a slow
+ * response cannot overwrite a newer one.
+ */
 import { useCallback, useEffect, useId, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 import { DeleteConfirmModal } from "@/components/DeleteConfirmModal";
 import { RequestFormModal } from "@/components/RequestFormModal";
 import { RequestTable } from "@/components/RequestTable";
+import { RequireAuth } from "@/components/RequireAuth";
 import { RequestTableSkeleton } from "@/components/Skeletons";
 import { useToast } from "@/components/ToastProvider";
 import {
+  PERMISSIONS,
   PRIORITIES,
   SERVICE_TYPES,
+  SORT_OPTIONS,
   STATUSES,
   deleteRequest,
   getRequests,
@@ -18,22 +35,33 @@ import { downloadRequestsCsv, fetchAllMatchingRequests } from "@/lib/csv";
 
 const PAGE_SIZE = 20;
 
-export default function RequestsPage() {
+/** Filters with nothing selected. Empty strings mean "all" / default order. */
+const DEFAULT_FILTERS = {
+  search: "",
+  status: "",
+  priority: "",
+  service_type: "",
+  sort_by: "",
+  order: "",
+  offset: 0,
+};
+
+function RequestsContent() {
   const filterId = useId();
   const toast = useToast();
+  const { can } = useAuth();
+  const canCreate = can(PERMISSIONS.CREATE_REQUESTS);
+  const canUpdate = can(PERMISSIONS.UPDATE_REQUESTS);
+  const canDelete = can(PERMISSIONS.DELETE_REQUESTS);
+
   const [requests, setRequests] = useState([]);
   const [meta, setMeta] = useState({ total: 0, limit: PAGE_SIZE, offset: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // The search box is applied only on submit, so its text is kept separately.
   const [searchInput, setSearchInput] = useState("");
-  const [filters, setFilters] = useState({
-    search: "",
-    status: "",
-    priority: "",
-    service_type: "",
-    offset: 0,
-  });
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState(null);
@@ -43,6 +71,10 @@ export default function RequestsPage() {
   const [updatingId, setUpdatingId] = useState(null);
   const [exporting, setExporting] = useState(false);
 
+  /**
+   * Re-fetches the current page, e.g. after a create/update/delete.
+   * `withSkeleton` swaps the table for the loading placeholder (used by Refresh).
+   */
   const reloadRequests = useCallback(
     async (withSkeleton = false) => {
       if (withSkeleton) setLoading(true);
@@ -65,6 +97,7 @@ export default function RequestsPage() {
     [filters, toast]
   );
 
+  // Load (or reload) whenever the filters, sort order or page change.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -94,35 +127,35 @@ export default function RequestsPage() {
     };
   }, [filters, toast]);
 
-  function handleSearchSubmit(event) {
-    event.preventDefault();
+  /**
+   * Applies filter/sort changes and goes back to page 1. Sets `loading` here
+   * because the effect above only runs after the next render.
+   */
+  function applyFilters(changes) {
     setLoading(true);
-    setFilters((prev) => ({
-      ...prev,
-      search: searchInput.trim(),
-      offset: 0,
-    }));
+    setFilters((prev) => ({ ...prev, ...changes, offset: 0 }));
   }
 
-  function handleFilterChange(key, value) {
-    setLoading(true);
-    setFilters((prev) => ({
-      ...prev,
-      [key]: value,
-      offset: 0,
-    }));
+  function handleSearchSubmit(event) {
+    event.preventDefault();
+    applyFilters({ search: searchInput.trim() });
+  }
+
+  /** The sort dropdown's value is "sort_by:order", e.g. "due_date:asc". */
+  function handleSortSelect(value) {
+    const [sort_by = "", order = ""] = value.split(":");
+    applyFilters({ sort_by, order });
   }
 
   function handleResetFilters() {
     setSearchInput("");
     setLoading(true);
-    setFilters({
-      search: "",
-      status: "",
-      priority: "",
-      service_type: "",
-      offset: 0,
-    });
+    setFilters(DEFAULT_FILTERS);
+  }
+
+  function goToOffset(offset) {
+    setLoading(true);
+    setFilters((prev) => ({ ...prev, offset }));
   }
 
   async function handleQuickStatusChange(id, nextStatus) {
@@ -164,6 +197,7 @@ export default function RequestsPage() {
     reloadRequests();
   }
 
+  /** Downloads every request matching the current filters (all pages) as CSV. */
   async function handleExportCsv() {
     setExporting(true);
     try {
@@ -186,8 +220,9 @@ export default function RequestsPage() {
   }
 
   const hasActiveFilters = Boolean(
-    filters.search || filters.status || filters.priority || filters.service_type
+    filters.search || filters.status || filters.priority || filters.service_type || filters.sort_by
   );
+  const sortValue = filters.sort_by ? `${filters.sort_by}:${filters.order}` : "";
   const currentPage = Math.floor(meta.offset / PAGE_SIZE) + 1;
   const totalPages = Math.max(1, Math.ceil(meta.total / PAGE_SIZE));
 
@@ -217,16 +252,18 @@ export default function RequestsPage() {
           >
             {exporting ? "Exporting..." : "Export CSV"}
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditingRequest(null);
-              setFormOpen(true);
-            }}
-          >
-            + New Request
-          </button>
+          {canCreate ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setEditingRequest(null);
+                setFormOpen(true);
+              }}
+            >
+              + New Request
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -264,7 +301,7 @@ export default function RequestsPage() {
                 id={`${filterId}-service`}
                 className="control"
                 value={filters.service_type}
-                onChange={(e) => handleFilterChange("service_type", e.target.value)}
+                onChange={(e) => applyFilters({ service_type: e.target.value })}
               >
                 <option value="">All Services</option>
                 {SERVICE_TYPES.map((service) => (
@@ -283,7 +320,7 @@ export default function RequestsPage() {
                 id={`${filterId}-priority`}
                 className="control"
                 value={filters.priority}
-                onChange={(e) => handleFilterChange("priority", e.target.value)}
+                onChange={(e) => applyFilters({ priority: e.target.value })}
               >
                 <option value="">All Priorities</option>
                 {PRIORITIES.map((priority) => (
@@ -302,12 +339,32 @@ export default function RequestsPage() {
                 id={`${filterId}-status`}
                 className="control"
                 value={filters.status}
-                onChange={(e) => handleFilterChange("status", e.target.value)}
+                onChange={(e) => applyFilters({ status: e.target.value })}
               >
                 <option value="">All Statuses</option>
                 {STATUSES.map((status) => (
                   <option key={status} value={status}>
                     {status}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Also available by clicking the Due Date column header; this dropdown
+                is what phones use, since the table header is hidden there. */}
+            <div className="field">
+              <label htmlFor={`${filterId}-sort`} className="field-label">
+                Sort By
+              </label>
+              <select
+                id={`${filterId}-sort`}
+                className="control"
+                value={sortValue}
+                onChange={(e) => handleSortSelect(e.target.value)}
+              >
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
@@ -339,6 +396,10 @@ export default function RequestsPage() {
             requests={requests}
             caption="All client service requests"
             updatingId={updatingId}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
+            sort={filters}
+            onSortChange={applyFilters}
             onQuickStatusChange={handleQuickStatusChange}
             onEdit={(item) => {
               setEditingRequest(item);
@@ -364,13 +425,7 @@ export default function RequestsPage() {
                   type="button"
                   className="btn btn-secondary btn-sm"
                   disabled={filters.offset === 0}
-                  onClick={() => {
-                    setLoading(true);
-                    setFilters((prev) => ({
-                      ...prev,
-                      offset: Math.max(0, prev.offset - PAGE_SIZE),
-                    }));
-                  }}
+                  onClick={() => goToOffset(Math.max(0, filters.offset - PAGE_SIZE))}
                 >
                   Previous
                 </button>
@@ -378,13 +433,7 @@ export default function RequestsPage() {
                   type="button"
                   className="btn btn-secondary btn-sm"
                   disabled={filters.offset + PAGE_SIZE >= meta.total}
-                  onClick={() => {
-                    setLoading(true);
-                    setFilters((prev) => ({
-                      ...prev,
-                      offset: prev.offset + PAGE_SIZE,
-                    }));
-                  }}
+                  onClick={() => goToOffset(filters.offset + PAGE_SIZE)}
                 >
                   Next
                 </button>
@@ -415,5 +464,16 @@ export default function RequestsPage() {
         onConfirm={handleConfirmDelete}
       />
     </>
+  );
+}
+
+export default function RequestsPage() {
+  return (
+    <RequireAuth
+      permission={PERMISSIONS.READ_REQUESTS}
+      fallback={<RequestTableSkeleton rows={6} />}
+    >
+      <RequestsContent />
+    </RequireAuth>
   );
 }

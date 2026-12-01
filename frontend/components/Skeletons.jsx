@@ -1,3 +1,11 @@
+/**
+ * Grey shimmering placeholders shown while data loads. Each skeleton roughly
+ * matches the shape of the real content so the page does not jump when it arrives.
+ * They are announced to screen readers as a single "Loading..." status.
+ */
+import { REQUEST_TABLE_COLUMNS } from "@/lib/api";
+
+/** One placeholder bar. `pill` gives fully rounded ends (for badges). */
 function SkeletonBlock({ width = "100%", height = "1rem", pill = false }) {
   return (
     <span
@@ -8,6 +16,7 @@ function SkeletonBlock({ width = "100%", height = "1rem", pill = false }) {
   );
 }
 
+/** Placeholder for RequestTable with `rows` rows. */
 export function RequestTableSkeleton({ rows = 5 }) {
   return (
     <div
@@ -20,14 +29,11 @@ export function RequestTableSkeleton({ rows = 5 }) {
       <table className="data-table">
         <thead>
           <tr>
-            <th scope="col">Request ID</th>
-            <th scope="col">Client Name</th>
-            <th scope="col">Company Name</th>
-            <th scope="col">Service Type</th>
-            <th scope="col">Priority</th>
-            <th scope="col">Status</th>
-            <th scope="col">Due Date</th>
-            <th scope="col">Actions</th>
+            {REQUEST_TABLE_COLUMNS.map((column) => (
+              <th key={column} scope="col">
+                {column}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -72,6 +78,7 @@ export function RequestTableSkeleton({ rows = 5 }) {
   );
 }
 
+/** Placeholder for the dashboard: KPI cards, two breakdown cards and a table. */
 export function DashboardSkeleton() {
   return (
     <div role="status" aria-busy="true" aria-label="Loading dashboard data">
@@ -89,6 +96,7 @@ export function DashboardSkeleton() {
       </div>
 
       <div className="breakdown-grid">
+        {/* 3 priority rows and 5 service type rows, like the real cards. */}
         {[3, 5].map((barCount, cardIdx) => (
           <div key={cardIdx} className="card">
             <SkeletonBlock width="8.5rem" height="1.125rem" />
@@ -114,6 +122,7 @@ export function DashboardSkeleton() {
   );
 }
 
+/** Placeholder for the /requests/[id] detail page. */
 export function RequestDetailSkeleton() {
   return (
     <div role="status" aria-busy="true" aria-label="Loading request details">

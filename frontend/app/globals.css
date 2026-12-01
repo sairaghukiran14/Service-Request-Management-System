@@ -1,3 +1,16 @@
+/*
+ * Global styles for the RMS frontend. Plain CSS, no framework.
+ *
+ * Sections, in order: design tokens (colours, radii, shadows, with a dark-mode
+ * variant), base elements, header & navigation, layout, cards, buttons, badges,
+ * filter bar, forms, responsive table, dialogs, detail page, toasts, skeletons,
+ * and sign-in / user menu / sorting.
+ *
+ * Colours always come from the CSS variables in :root, so dark mode only has to
+ * redefine the variables.
+ */
+
+/* Design tokens (light theme) */
 :root {
   --bg-canvas: #f5f7fb;
   --bg-surface: #ffffff;
@@ -26,6 +39,7 @@
   --radius-lg: 14px;
 }
 
+/* Design tokens (dark theme): same names, darker values */
 @media (prefers-color-scheme: dark) {
   :root {
     --bg-canvas: #0b1120;
@@ -113,6 +127,7 @@ a {
   box-shadow: var(--shadow-sm);
 }
 
+/* While Navbar measures whether the menu fits, hide transitions so nothing flickers. */
 .site-header.is-measuring * {
   transition: none !important;
 }
@@ -236,6 +251,7 @@ a {
   border-block-end-color: var(--accent);
 }
 
+/* Wide header: the menu fits on one line, so show it inline and hide the Menu button. */
 .site-header.is-wide .menu-button {
   display: none;
 }
@@ -283,6 +299,7 @@ a {
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .page-subtitle {
@@ -488,7 +505,7 @@ a {
 /* Filter / Search bar */
 .filter-bar {
   display: grid;
-  grid-template-columns: minmax(220px, 1.8fr) repeat(3, minmax(150px, 1fr)) auto;
+  grid-template-columns: minmax(220px, 1.8fr) repeat(4, minmax(140px, 1fr)) auto;
   gap: 0.75rem;
   align-items: end;
   margin-block-end: 1rem;
@@ -693,6 +710,13 @@ textarea.control {
   font-size: 0.8125rem;
   color: var(--text-muted);
   font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Cap the Client Name column (name + email) so one very long email cannot
+   push the Status and Actions columns off-screen. */
+.data-table td[data-label="Client Name"] > div {
+  max-inline-size: 16rem;
 }
 
 .table-actions {
@@ -714,6 +738,8 @@ textarea.control {
   color: var(--text-primary);
 }
 
+/* Narrow container: each table row becomes a card, and each cell shows its
+   column name from the data-label attribute (the header row is hidden). */
 @container (width < 760px) {
 
   .data-table,
@@ -748,6 +774,19 @@ textarea.control {
     justify-content: space-between;
     gap: 0.75rem;
     padding: 0.625rem 0.875rem;
+    text-align: end;
+  }
+
+  /* The value side of each card row: allow it to shrink and wrap long text
+     (emails, long names) instead of being clipped at the card edge. */
+  .data-table tbody td > * {
+    min-inline-size: 0;
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
+
+  .data-table tbody th {
+    overflow-wrap: anywhere;
   }
 
   .data-table tbody td::before {
@@ -782,6 +821,22 @@ dialog.rms-dialog:modal {
   overscroll-behavior: contain;
 }
 
+/* Open dialogs are a column: header, then body, then footer. Only the body
+   scrolls, so the header and the action buttons always stay visible, even on
+   short phone screens. (The form dialog wraps body + footer in a <form>.) */
+dialog.rms-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+dialog.rms-dialog > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
 dialog.rms-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
@@ -806,7 +861,8 @@ dialog.rms-dialog::backdrop {
 .dialog-body {
   padding: 1.25rem;
   overflow-y: auto;
-  max-block-size: calc(90dvh - 8.5rem);
+  flex: 1 1 auto;
+  min-block-size: 0;
 }
 
 .dialog-footer {
@@ -827,8 +883,14 @@ dialog.rms-dialog::backdrop {
 
 .detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  /* min(220px, 100%) lets a single column shrink below 220px on very small screens. */
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 1rem;
+}
+
+/* Grid items default to min-width: auto, which would let long values widen the page. */
+.detail-grid > * {
+  min-inline-size: 0;
 }
 
 .detail-term {
@@ -843,6 +905,8 @@ dialog.rms-dialog::backdrop {
   margin-block-start: 0.25rem;
   font-size: 0.95rem;
   font-weight: 500;
+  /* Break very long emails or words instead of pushing the page sideways. */
+  overflow-wrap: anywhere;
 }
 
 
@@ -895,6 +959,11 @@ dialog.rms-dialog::backdrop {
   border-inline-start-color: var(--danger);
 }
 
+/* Neutral notices: cancelled actions, signed out */
+.toast-info {
+  border-inline-start-color: var(--info);
+}
+
 .toast-icon {
   flex-shrink: 0;
   inline-size: 1.5rem;
@@ -909,6 +978,11 @@ dialog.rms-dialog::backdrop {
 .toast-success .toast-icon {
   background: var(--success-soft);
   color: var(--success);
+}
+
+.toast-info .toast-icon {
+  background: var(--info-soft);
+  color: var(--info);
 }
 
 .toast-error .toast-icon {
@@ -989,4 +1063,133 @@ dialog.rms-dialog::backdrop {
     animation: none;
     background: var(--bg-subtle);
   }
+}
+
+/* Sign-in page */
+.login-card {
+  max-inline-size: 26rem;
+  margin: 3rem auto;
+}
+
+.login-form {
+  display: grid;
+  gap: 1rem;
+  margin-block-start: 1.25rem;
+}
+
+/* Demo account note on the sign-in page */
+.demo-credentials {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: start;
+  margin-block-start: 1.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.demo-credentials-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.demo-credentials dl {
+  display: grid;
+  gap: 0.5rem;
+  inline-size: 100%;
+}
+
+/* Label above value, so the email fits on one line even on narrow phones. */
+.demo-credential {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.demo-credential dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.demo-credential dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.demo-credential code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.9375rem;
+  color: var(--text-primary);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+/* Signed-in user and Log out button at the end of the navigation menu */
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding-inline-start: 0.75rem;
+  margin-inline-start: 0.375rem;
+  border-inline-start: 1px solid var(--border);
+}
+
+.user-name {
+  display: grid;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.user-role {
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: capitalize;
+  color: var(--text-muted);
+}
+
+/* Inside the narrow-screen popover menu, stack the user block under the links. */
+.site-menu[popover]:popover-open .user-menu {
+  justify-content: space-between;
+  margin: 0.25rem 0 0;
+  padding: 0.5rem 0.875rem 0.25rem;
+  border-inline-start: 0;
+  border-block-start: 1px solid var(--border);
+}
+
+/* Sortable column header (Due Date): looks like header text, acts as a button */
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.sort-button:hover {
+  color: var(--accent);
+}
+
+.sort-icon {
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
+
+th[aria-sort="ascending"] .sort-icon,
+th[aria-sort="descending"] .sort-icon {
+  color: var(--accent);
 }

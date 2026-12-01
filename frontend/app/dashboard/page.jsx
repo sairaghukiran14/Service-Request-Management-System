@@ -1,13 +1,24 @@
 "use client";
 
+/**
+ * /dashboard: overview of all service requests.
+ *
+ * Shows KPI cards (total, pending, in progress, completed), breakdowns by priority
+ * and service type, and the 5 most recent requests. Everything comes from a
+ * single GET /api/dashboard call, reloaded after any change made on this page.
+ * Create/edit/delete controls appear only for roles allowed to use them.
+ */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 import { DeleteConfirmModal } from "@/components/DeleteConfirmModal";
 import { RequestFormModal } from "@/components/RequestFormModal";
 import { RequestTable } from "@/components/RequestTable";
+import { RequireAuth } from "@/components/RequireAuth";
 import { DashboardSkeleton } from "@/components/Skeletons";
 import { useToast } from "@/components/ToastProvider";
 import {
+  PERMISSIONS,
   PRIORITIES,
   SERVICE_TYPES,
   deleteRequest,
@@ -15,6 +26,7 @@ import {
   updateRequest,
 } from "@/lib/api";
 
+/** Initial state before the first load, so the page can render without null checks. */
 const EMPTY_DASHBOARD = {
   totalRequests: 0,
   byStatus: { Pending: 0, "In Progress": 0, Completed: 0 },
@@ -29,8 +41,30 @@ const EMPTY_DASHBOARD = {
   recentRequests: [],
 };
 
-export default function DashboardPage() {
+/** One breakdown card row: label, count, percentage of the total, and a bar. */
+function BreakdownRow({ label, count, total }) {
+  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+  return (
+    <li>
+      <div className="breakdown-row">
+        <span>{label}</span>
+        <strong>
+          {count} ({pct}%)
+        </strong>
+      </div>
+      <div className="breakdown-bar-track" aria-hidden="true">
+        <div className="breakdown-bar-fill" style={{ width: `${pct}%` }} />
+      </div>
+    </li>
+  );
+}
+
+function DashboardContent() {
   const toast = useToast();
+  const { can } = useAuth();
+  const canCreate = can(PERMISSIONS.CREATE_REQUESTS);
+  const canUpdate = can(PERMISSIONS.UPDATE_REQUESTS);
+  const canDelete = can(PERMISSIONS.DELETE_REQUESTS);
   const [dashboard, setDashboard] = useState(EMPTY_DASHBOARD);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -42,6 +76,7 @@ export default function DashboardPage() {
   const [deleteError, setDeleteError] = useState("");
   const [updatingId, setUpdatingId] = useState(null);
 
+  /** Re-fetches the dashboard; `withSkeleton` shows the loading placeholder (Refresh button). */
   const reloadDashboard = useCallback(
     async (withSkeleton = false) => {
       if (withSkeleton) setLoading(true);
@@ -60,6 +95,7 @@ export default function DashboardPage() {
     [toast]
   );
 
+  // Initial load. The request is cancelled if the user leaves the page first.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -144,16 +180,18 @@ export default function DashboardPage() {
           <Link href="/requests" className="btn btn-secondary">
             View All Requests
           </Link>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditingRequest(null);
-              setFormOpen(true);
-            }}
-          >
-            + New Request
-          </button>
+          {canCreate ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setEditingRequest(null);
+                setFormOpen(true);
+              }}
+            >
+              + New Request
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -190,52 +228,29 @@ export default function DashboardPage() {
             <div className="card">
               <h2 className="card-title">By Priority</h2>
               <ul className="breakdown-list">
-                {[...PRIORITIES].reverse().map((priority) => {
-                  const count = dashboard.byPriority?.[priority] || 0;
-                  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-                  return (
-                    <li key={priority}>
-                      <div className="breakdown-row">
-                        <span>{priority}</span>
-                        <strong>
-                          {count} ({pct}%)
-                        </strong>
-                      </div>
-                      <div className="breakdown-bar-track" aria-hidden="true">
-                        <div
-                          className="breakdown-bar-fill"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
+                {/* Highest priority first. */}
+                {[...PRIORITIES].reverse().map((priority) => (
+                  <BreakdownRow
+                    key={priority}
+                    label={priority}
+                    count={dashboard.byPriority?.[priority] || 0}
+                    total={total}
+                  />
+                ))}
               </ul>
             </div>
 
             <div className="card">
               <h2 className="card-title">By Service Type</h2>
               <ul className="breakdown-list">
-                {SERVICE_TYPES.map((service) => {
-                  const count = dashboard.byServiceType?.[service] || 0;
-                  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-                  return (
-                    <li key={service}>
-                      <div className="breakdown-row">
-                        <span>{service}</span>
-                        <strong>
-                          {count} ({pct}%)
-                        </strong>
-                      </div>
-                      <div className="breakdown-bar-track" aria-hidden="true">
-                        <div
-                          className="breakdown-bar-fill"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
+                {SERVICE_TYPES.map((service) => (
+                  <BreakdownRow
+                    key={service}
+                    label={service}
+                    count={dashboard.byServiceType?.[service] || 0}
+                    total={total}
+                  />
+                ))}
               </ul>
             </div>
           </section>
@@ -254,6 +269,8 @@ export default function DashboardPage() {
               requests={dashboard.recentRequests || []}
               caption="Five most recent client service requests"
               updatingId={updatingId}
+              canUpdate={canUpdate}
+              canDelete={canDelete}
               onQuickStatusChange={handleQuickStatusChange}
               onEdit={(item) => {
                 setEditingRequest(item);
@@ -289,5 +306,13 @@ export default function DashboardPage() {
         onConfirm={handleConfirmDelete}
       />
     </>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <RequireAuth permission={PERMISSIONS.READ_REQUESTS} fallback={<DashboardSkeleton />}>
+      <DashboardContent />
+    </RequireAuth>
   );
 }

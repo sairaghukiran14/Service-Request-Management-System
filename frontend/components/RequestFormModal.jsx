@@ -1,6 +1,19 @@
 "use client";
 
+/**
+ * Create / edit form for a service request, shown in a native <dialog>.
+ *
+ * - Create mode when `initialData` is null; edit mode when it has an `id`.
+ * - Fields are checked in the browser as the user leaves each one (on blur) and
+ *   again on submit. The server validates too; its per-field errors are shown
+ *   next to the matching inputs.
+ * - The form body only mounts while the dialog is open, and is keyed by request id,
+ *   so it always starts with fresh values.
+ * - Cancel, Close and the Escape key all go through handleCancel, which shows an
+ *   info toast saying nothing was saved. They are ignored while a save is running.
+ */
 import { useEffect, useId, useRef, useState } from "react";
+import { useToast } from "@/components/ToastProvider";
 import {
   ApiError,
   PRIORITIES,
@@ -10,9 +23,11 @@ import {
   updateRequest,
 } from "@/lib/api";
 
+// Same rules as the backend (validators/common.js), for instant feedback.
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/** Form values for a new request, or a copy of the request being edited. */
 function getInitialValues(initialData) {
   return {
     client_name: initialData?.client_name || "",
@@ -26,6 +41,10 @@ function getInitialValues(initialData) {
   };
 }
 
+/**
+ * Validates one field.
+ * @returns {string} An error message, or "" if the value is valid.
+ */
 function validateField(name, value) {
   const trimmed = typeof value === "string" ? value.trim() : "";
 
@@ -60,6 +79,7 @@ function validateField(name, value) {
       if (!match) {
         return "Select a valid due date (YYYY-MM-DD).";
       }
+      // Reject impossible dates like Feb 30 (they roll over into the next month).
       const year = Number(match[1]);
       const month = Number(match[2]);
       const day = Number(match[3]);
@@ -78,7 +98,8 @@ function validateField(name, value) {
   }
 }
 
-function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
+/** The form itself; rendered inside the dialog only while it is open. */
+function RequestFormBody({ initialData, onClose, onCancel, onSubmittingChange, onSaved, titleId }) {
   const formRef = useRef(null);
   const baseId = useId();
   const isEdit = Boolean(initialData?.id);
@@ -89,6 +110,7 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  /** Updates a value; re-validates only fields the user has already left once. */
   function handleChange(event) {
     const { name, value } = event.target;
     setValues((prev) => ({ ...prev, [name]: value }));
@@ -100,6 +122,7 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
     }
   }
 
+  /** Validates a field when focus leaves it. */
   function handleBlur(event) {
     const { name, value } = event.target;
     setTouched((prev) => ({ ...prev, [name]: true }));
@@ -107,6 +130,7 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
     setFieldErrors((prev) => ({ ...prev, [name]: err }));
   }
 
+  /** Validates everything, focuses the first invalid field, or saves. */
   async function handleSubmit(event) {
     event.preventDefault();
     setSubmitError("");
@@ -143,6 +167,7 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
     }
 
     setIsSubmitting(true);
+    onSubmittingChange(true);
     try {
       const payload = {
         client_name: values.client_name.trim(),
@@ -176,9 +201,11 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
       }
     } finally {
       setIsSubmitting(false);
+      onSubmittingChange(false);
     }
   }
 
+  /** Unique element id for a field, so labels and error messages link up. */
   function idFor(name) {
     return `${baseId}-${name}`;
   }
@@ -192,7 +219,7 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          onClick={onClose}
+          onClick={onCancel}
           disabled={isSubmitting}
           aria-label="Close dialog"
         >
@@ -421,7 +448,7 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={onClose}
+            onClick={onCancel}
             disabled={isSubmitting}
           >
             Cancel
@@ -439,10 +466,33 @@ function RequestFormBody({ initialData, onClose, onSaved, titleId }) {
   );
 }
 
+/**
+ * @param {{
+ *   isOpen: boolean,
+ *   onClose: () => void,
+ *   onSaved: (saved: object, action: "created" | "updated") => void,
+ *   initialData?: object | null,   The request to edit, or null to create one.
+ * }} props
+ */
 export function RequestFormModal({ isOpen, onClose, onSaved, initialData = null }) {
   const dialogRef = useRef(null);
   const titleId = useId();
+  const toast = useToast();
+  const [submitting, setSubmitting] = useState(false);
+  const isEdit = Boolean(initialData?.id);
 
+  /** Closes without saving and confirms that with an info toast. */
+  function handleCancel() {
+    if (submitting) return;
+    toast.info(
+      isEdit
+        ? `Edit cancelled. No changes were saved to ${initialData.id}.`
+        : "New request discarded. Nothing was saved."
+    );
+    onClose();
+  }
+
+  // Open/close the native dialog to match the `isOpen` prop.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -460,8 +510,9 @@ export function RequestFormModal({ isOpen, onClose, onSaved, initialData = null 
       className="rms-dialog"
       aria-labelledby={titleId}
       onCancel={(e) => {
+        // Escape key: close through React state instead of letting the browser do it.
         e.preventDefault();
-        onClose();
+        handleCancel();
       }}
     >
       {isOpen ? (
@@ -469,6 +520,8 @@ export function RequestFormModal({ isOpen, onClose, onSaved, initialData = null 
           key={initialData?.id ?? "new"}
           initialData={initialData}
           onClose={onClose}
+          onCancel={handleCancel}
+          onSubmittingChange={setSubmitting}
           onSaved={onSaved}
           titleId={titleId}
         />

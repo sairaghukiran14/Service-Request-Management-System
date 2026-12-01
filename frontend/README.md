@@ -6,9 +6,12 @@ Next.js App Router user interface for the Request Management System (RMS), conne
 
 - **Pages & Dynamic Routing**:
   - `/` — Redirects to `/dashboard`
+  - `/login` — Email + password sign-in; the token is kept in `localStorage`
+  - `/users` — Admin-only: list, create and delete user accounts with a role
   - `/dashboard` — Single-request (`GET /api/dashboard`) overview with KPI cards, priority & service type breakdowns, and recent requests
-  - `/requests` — Full service request table (`Request ID`, `Client Name`, `Company Name`, `Service Type`, `Priority`, `Status`, `Due Date`, `Actions`) with search, `Status` / `Priority` / `Service Type` filters, pagination, and quick status updates
+  - `/requests` — Full service request table (`Request ID`, `Client Name`, `Company Name`, `Service Type`, `Priority`, `Status`, `Due Date`, `Actions`) with search, `Status` / `Priority` / `Service Type` filters, sorting by due date (column header or the Sort By dropdown), pagination, CSV export, and quick status updates
   - `/requests/[id]` — Dynamic request detail page (`GET /api/requests/:id`) with edit and delete actions
+- **Authentication & Roles**: `AuthProvider` holds the session and exposes `useAuth().can(permission)`; `RequireAuth` guards each page and redirects to `/login`. Buttons a role may not use (New Request, Edit, Delete, status dropdown) are hidden. The API enforces the same rules.
 - **Reusable Components**:
   - `Navbar` — Responsive header navigation with adaptive `Menu` popover on narrow viewports
   - `RequestTable` — Responsive table that adapts into stacked cards on small screens
