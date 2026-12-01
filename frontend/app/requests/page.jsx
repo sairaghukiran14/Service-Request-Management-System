@@ -14,6 +14,7 @@ import {
   getRequests,
   updateRequest,
 } from "@/lib/api";
+import { downloadRequestsCsv, fetchAllMatchingRequests } from "@/lib/csv";
 
 const PAGE_SIZE = 20;
 
@@ -40,6 +41,7 @@ export default function RequestsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [updatingId, setUpdatingId] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   const reloadRequests = useCallback(
     async (withSkeleton = false) => {
@@ -162,6 +164,27 @@ export default function RequestsPage() {
     reloadRequests();
   }
 
+  async function handleExportCsv() {
+    setExporting(true);
+    try {
+      const allMatching = await fetchAllMatchingRequests(getRequests, filters);
+      if (allMatching.length === 0) {
+        toast.error("No service requests available to export.");
+        return;
+      }
+
+      downloadRequestsCsv(allMatching);
+      toast.success(
+        `Exported ${allMatching.length} service request${allMatching.length === 1 ? "" : "s"} to CSV.`
+      );
+    } catch (err) {
+      const msg = err?.message || "Failed to export service requests.";
+      toast.error(msg);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const hasActiveFilters = Boolean(
     filters.search || filters.status || filters.priority || filters.service_type
   );
@@ -182,9 +205,17 @@ export default function RequestsPage() {
             type="button"
             className="btn btn-secondary"
             onClick={() => reloadRequests(true)}
-            disabled={loading}
+            disabled={loading || exporting}
           >
             Refresh
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleExportCsv}
+            disabled={loading || exporting}
+          >
+            {exporting ? "Exporting..." : "Export CSV"}
           </button>
           <button
             type="button"
